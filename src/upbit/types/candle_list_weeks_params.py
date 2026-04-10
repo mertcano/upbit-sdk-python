@@ -1,0 +1,20 @@
+
+from __future__ import annotations
+
+from typing_extensions import Required, TypedDict
+
+__all__ = ["CandleListWeeksParams"]
+
+
+class CandleListWeeksParams(TypedDict, total=False):
+    market: Required[str]
+    """Trading pair code to query."""
+
+    count: int
+    """Number of candles to retrieve. Up to 200, default: 1."""
+
+    to: str
+    """End time of the query range. Retrieves candles before the specified time.
+
+    If not specified, the most recent candles are returned.
+    """
