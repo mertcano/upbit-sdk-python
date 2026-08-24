@@ -285,8 +285,14 @@ class Upbit(SyncAPIClient):
         return {}
 
     @override
-    def _build_headers(self, options: FinalRequestOptions, *, retries_taken: int = 0) -> httpx.Headers:
-        headers = super()._build_headers(options)
+    def _build_headers(
+        self,
+        options: FinalRequestOptions,
+        *,
+        retries_taken: int = 0,
+        query_params: Mapping[str, Any] | None = None,
+    ) -> httpx.Headers:
+        headers = super()._build_headers(options, query_params=query_params)
         if options.security.get("bearer_auth", False):
             access_key = self.access_key
             secret_key = self.secret_key
@@ -294,11 +300,13 @@ class Upbit(SyncAPIClient):
                 from .lib.jwt_auth import create_jwt_token
 
                 _json_data: Any = options.json_data
-                query_params: Optional[Mapping[str, Any]] = cast(
+                signed_query_params: Optional[Mapping[str, Any]] = cast(
                     Optional[Mapping[str, Any]],
-                    options.params or (_json_data if isinstance(_json_data, dict) else None),
+                    query_params
+                    if query_params is not None
+                    else (options.params or (_json_data if isinstance(_json_data, dict) else None)),
                 )
-                token = create_jwt_token(access_key, secret_key, query_params, qs=self.qs)
+                token = create_jwt_token(access_key, secret_key, signed_query_params, qs=self.qs)
                 headers["authorization"] = f"Bearer {token}"
         return headers
 
@@ -623,8 +631,14 @@ class AsyncUpbit(AsyncAPIClient):
         return {}
 
     @override
-    def _build_headers(self, options: FinalRequestOptions, *, retries_taken: int = 0) -> httpx.Headers:
-        headers = super()._build_headers(options)
+    def _build_headers(
+        self,
+        options: FinalRequestOptions,
+        *,
+        retries_taken: int = 0,
+        query_params: Mapping[str, Any] | None = None,
+    ) -> httpx.Headers:
+        headers = super()._build_headers(options, query_params=query_params)
         if options.security.get("bearer_auth", False):
             access_key = self.access_key
             secret_key = self.secret_key
@@ -632,11 +646,13 @@ class AsyncUpbit(AsyncAPIClient):
                 from .lib.jwt_auth import create_jwt_token
 
                 _json_data: Any = options.json_data
-                query_params: Optional[Mapping[str, Any]] = cast(
+                signed_query_params: Optional[Mapping[str, Any]] = cast(
                     Optional[Mapping[str, Any]],
-                    options.params or (_json_data if isinstance(_json_data, dict) else None),
+                    query_params
+                    if query_params is not None
+                    else (options.params or (_json_data if isinstance(_json_data, dict) else None)),
                 )
-                token = create_jwt_token(access_key, secret_key, query_params, qs=self.qs)
+                token = create_jwt_token(access_key, secret_key, signed_query_params, qs=self.qs)
                 headers["authorization"] = f"Bearer {token}"
         return headers
 

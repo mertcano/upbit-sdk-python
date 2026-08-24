@@ -211,8 +211,10 @@ Error codes are as follows:
 ### Retries
 
 Certain errors are automatically retried 2 times by default, with a short exponential backoff.
+For safety, automatic retries are limited to idempotent HTTP methods (`GET`, `HEAD`, `OPTIONS`, `PUT`, and `DELETE`).
+Non-idempotent methods such as `POST` and `PATCH` are never replayed automatically, because a response or connection failure can occur after the server has already applied the side effect.
 Connection errors (for example, due to a network connectivity problem), 408 Request Timeout, 409 Conflict,
-429 Rate Limit, and >=500 Internal errors are all retried by default.
+429 Rate Limit, and >=500 Internal errors are retried by default for eligible methods.
 
 You can use the `max_retries` option to configure or disable retry settings:
 
@@ -255,7 +257,7 @@ client.with_options(timeout=5.0).accounts.list()
 
 On timeout, an `APITimeoutError` is thrown.
 
-Note that requests that time out are [retried twice by default](#retries).
+Note that eligible idempotent requests that time out are [retried twice by default](#retries).
 
 ## Advanced
 

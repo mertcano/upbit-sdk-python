@@ -1895,3 +1895,78 @@ class TestAsyncUpbit:
 
         assert exc_info.value.response.status_code == 302
         assert exc_info.value.response.headers["Location"] == f"{base_url}/redirected"
+
+
+def test_non_idempotent_requests_are_not_retried() -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(500, request=request)
+
+    http_client = httpx.Client(transport=MockTransport(handler))
+    client = Upbit(
+        base_url=base_url,
+        access_key=access_key,
+        _strict_response_validation=True,
+        max_retries=2,
+        http_client=http_client,
+    )
+
+    with pytest.raises(APIStatusError):
+        client.post("/v1/orders", body={"market": "KRW-BTC"}, cast_to=httpx.Response)
+
+    assert len(requests) == 1
+    client.close()
+
+
+async def test_async_non_idempotent_requests_are_not_retried() -> None:
+    requests: list[httpx.Request] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(500, request=request)
+
+    http_client = httpx.AsyncClient(transport=MockTransport(handler))
+    client = AsyncUpbit(
+        base_url=base_url,
+        access_key=access_key,
+        _strict_response_validation=True,
+        max_retries=2,
+        http_client=http_client,
+    )
+
+    with pytest.raises(APIStatusError):
+        await client.post("/v1/orders", body={"market": "KRW-BTC"}, cast_to=httpx.Response)
+
+    assert len(requests) == 1
+    await client.close()
+
+
+@mock.patch("upbit.lib.jwt_auth.create_jwt_token", return_value="test-token")
+def test_authentication_signs_final_merged_query(create_jwt_token: mock.Mock) -> None:
+    client = Upbit(
+        base_url=base_url,
+        access_key=access_key,
+        secret_key="My Secret Key",
+        default_query={"default_param": "default value"},
+    )
+
+    request = client._build_request(
+        FinalRequestOptions(
+            method="get",
+            url="/v1/accounts?path_param=path%20value",
+            params={"request_param": "request value"},
+        )
+    )
+
+    assert str(request.url) == (
+        f"{base_url}/v1/accounts?path_param=path%20value&default_param=default%20value&request_param=request%20value"
+    )
+    signed_query = create_jwt_token.call_args.args[2]
+    assert signed_query == {
+        "path_param": "path value",
+        "default_param": "default value",
+        "request_param": "request value",
+    }
+    assert request.headers["authorization"] == "Bearer test-token"

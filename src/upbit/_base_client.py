@@ -101,6 +101,12 @@ _T_co = TypeVar("_T_co", covariant=True)
 _StreamT = TypeVar("_StreamT", bound=Stream[Any])
 _AsyncStreamT = TypeVar("_AsyncStreamT", bound=AsyncStream[Any])
 
+
+def _is_retryable_method(method: str) -> bool:
+    """Return whether automatic retries may safely replay the HTTP method."""
+    return method.lower() in {"get", "head", "options", "put", "delete"}
+
+
 if TYPE_CHECKING:
     from httpx._config import (
         DEFAULT_TIMEOUT_CONFIG,  # pyright: ignore[reportPrivateImportUsage]
@@ -478,7 +484,12 @@ class BaseClient(Generic[_HttpxClientT, _DefaultStreamT]):
     ) -> httpx.Auth | None:
         return None
 
-    def _build_headers(self, options: FinalRequestOptions) -> httpx.Headers:
+    def _build_headers(
+        self,
+        options: FinalRequestOptions,
+        *,
+        query_params: Mapping[str, Any] | None = None,
+    ) -> httpx.Headers:
         custom_headers = options.headers or {}
         headers_dict = _merge_mappings({**self._auth_headers(options.security), **self.default_headers}, custom_headers)
         self._validate_headers(headers_dict, custom_headers)
@@ -537,8 +548,17 @@ class BaseClient(Generic[_HttpxClientT, _DefaultStreamT]):
             else:
                 raise RuntimeError(f"Unexpected JSON data type, {type(json_data)}, cannot merge with `extra_body`")
 
-        headers = self._build_headers(options)
+            options.json_data = json_data
+
         params = _merge_mappings({**self._auth_query(options.security), **self.default_query}, options.params)
+        prepared_url = self._prepare_url(options.url)
+        auth_query_params: Mapping[str, Any] | None = None
+        if prepared_url.query:
+            auth_query_params = dict(prepared_url.params.items())
+        if params:
+            auth_query_params = _merge_mappings(auth_query_params or {}, params)
+
+        headers = self._build_headers(options, query_params=auth_query_params)
         content_type = headers.get("Content-Type")
         files = options.files
 
@@ -571,7 +591,6 @@ class BaseClient(Generic[_HttpxClientT, _DefaultStreamT]):
             if not files:
                 files = cast(HttpxRequestFiles, ForceMultipartDict())
 
-        prepared_url = self._prepare_url(options.url)
         # preserve hard-coded query params from the url
         if params and prepared_url.query:
             params = {**dict(prepared_url.params.items()), **params}
@@ -1043,7 +1062,7 @@ class SyncAPIClient(BaseClient[httpx.Client, Stream[Any]]):
             except httpx.TimeoutException as err:
                 log.debug("Encountered httpx.TimeoutException", exc_info=True)
 
-                if remaining_retries > 0:
+                if remaining_retries > 0 and _is_retryable_method(options.method):
                     self._sleep_for_retry(
                         retries_taken=retries_taken,
                         max_retries=max_retries,
@@ -1057,7 +1076,7 @@ class SyncAPIClient(BaseClient[httpx.Client, Stream[Any]]):
             except Exception as err:
                 log.debug("Encountered Exception", exc_info=True)
 
-                if remaining_retries > 0:
+                if remaining_retries > 0 and _is_retryable_method(options.method):
                     self._sleep_for_retry(
                         retries_taken=retries_taken,
                         max_retries=max_retries,
@@ -1083,7 +1102,11 @@ class SyncAPIClient(BaseClient[httpx.Client, Stream[Any]]):
             except httpx.HTTPStatusError as err:  # thrown on 4xx and 5xx status code
                 log.debug("Encountered httpx.HTTPStatusError", exc_info=True)
 
-                if remaining_retries > 0 and self._should_retry(err.response):
+                if (
+                    remaining_retries > 0
+                    and _is_retryable_method(options.method)
+                    and self._should_retry(err.response)
+                ):
                     err.response.close()
                     self._sleep_for_retry(
                         retries_taken=retries_taken,
@@ -1628,7 +1651,7 @@ class AsyncAPIClient(BaseClient[httpx.AsyncClient, AsyncStream[Any]]):
             except httpx.TimeoutException as err:
                 log.debug("Encountered httpx.TimeoutException", exc_info=True)
 
-                if remaining_retries > 0:
+                if remaining_retries > 0 and _is_retryable_method(options.method):
                     await self._sleep_for_retry(
                         retries_taken=retries_taken,
                         max_retries=max_retries,
@@ -1642,7 +1665,7 @@ class AsyncAPIClient(BaseClient[httpx.AsyncClient, AsyncStream[Any]]):
             except Exception as err:
                 log.debug("Encountered Exception", exc_info=True)
 
-                if remaining_retries > 0:
+                if remaining_retries > 0 and _is_retryable_method(options.method):
                     await self._sleep_for_retry(
                         retries_taken=retries_taken,
                         max_retries=max_retries,
@@ -1668,7 +1691,11 @@ class AsyncAPIClient(BaseClient[httpx.AsyncClient, AsyncStream[Any]]):
             except httpx.HTTPStatusError as err:  # thrown on 4xx and 5xx status code
                 log.debug("Encountered httpx.HTTPStatusError", exc_info=True)
 
-                if remaining_retries > 0 and self._should_retry(err.response):
+                if (
+                    remaining_retries > 0
+                    and _is_retryable_method(options.method)
+                    and self._should_retry(err.response)
+                ):
                     await err.response.aclose()
                     await self._sleep_for_retry(
                         retries_taken=retries_taken,
